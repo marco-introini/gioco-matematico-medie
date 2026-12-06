@@ -2,7 +2,7 @@
 
 Gioco matematico grafico in **Rust**, rivolto in particolare a studentesse e studenti di **terza media**. È un'avventura a enigmi: Nova esplora un laboratorio spento insieme al piccolo robot Bit e deve riattivare i macchinari risolvendo equazioni di primo grado.
 
-La grafica 2D usa [Macroquad](https://macroquad.rs/). Personaggi, ambienti e animazioni sono disegnati dal codice, quindi il prototipo non richiede asset esterni.
+La grafica 2D usa [Macroquad](https://macroquad.rs/). Personaggi, ambienti e animazioni sono disegnati dal codice. Gli effetti sonori sono WAV sintetici originali inclusi nel progetto: non è necessario scaricare asset esterni.
 
 ## Obiettivo
 
@@ -23,6 +23,8 @@ Non ci sono cronometro, vite o penalità per gli errori.
 
 ## Come si gioca
 
+Dal menu principale puoi iniziare o continuare la missione con il pulsante centrale oppure con `Invio` o `Spazio`.
+
 ### Esplorazione
 
 | Comando | Azione |
@@ -38,30 +40,38 @@ Un modulo spento pulsa e mostra un numero. Quello già riparato diventa verde. A
 All'interno di un enigma:
 
 - l'equazione è rappresentata sopra una bilancia;
+- l'obiettivo è **trovare il valore di `x`**, isolandola fino ad arrivare a `x = numero` oppure `numero = x`;
 - il giocatore sceglie una delle **tre carte d'azione**;
-- l'operazione viene applicata realmente a entrambi i membri;
-- l'equazione e la bilancia si aggiornano;
-- l'obiettivo è arrivare a `x = numero`.
+- l'equazione e la bilancia si aggiornano dopo ogni passaggio.
+
+Durante la risoluzione, la schermata dell'enigma mostra sempre queste regole:
+
+1. ogni operazione va applicata a **entrambi i membri**, cioè a tutti e due i lati dell'uguale; non si può modificare soltanto un lato;
+2. si può aggiungere o sottrarre lo stesso numero, oppure lo stesso termine in `x`, su entrambi i membri;
+3. si può dividere **ogni termine di entrambi i membri** per lo stesso numero diverso da zero; nel gioco vengono proposte soltanto divisioni esatte per tutti i termini;
+4. **Cambia i segni** significa moltiplicare per `-1` ogni termine di entrambi i membri.
+
+Per esempio, per eliminare `+ 2` da `3x + 2 = 14` non si cancella semplicemente il numero: si toglie `2` da entrambi i membri, ottenendo `3x = 12`.
 
 Le carte usano frasi come:
 
 - **Aggiungi 2 — a entrambi i membri**;
 - **Togli 4 — da entrambi i membri**;
 - **Togli x — da entrambi i membri**;
-- **Dividi per 2 — tutti i termini**;
-- **Cambia i segni — moltiplica per -1**.
+- **Dividi per 2 — ogni termine di entrambi i membri**;
+- **Cambia i segni — moltiplica ogni termine per -1**.
 
 Non è necessario digitare coefficienti o conoscere in anticipo il valore da usare.
 
-Tutte le carte proposte rappresentano trasformazioni matematicamente valide. Alcune sono più utili di altre per semplificare l'equazione: il giocatore può provare il proprio percorso, annullare un passaggio oppure ricominciare.
+Tutte le carte proposte rappresentano trasformazioni che conservano la soluzione. Alcune sono più utili di altre per semplificare l'equazione: il giocatore può provare il proprio percorso, annullare un passaggio oppure ricominciare.
 
 ### Aiuto di Bit
 
-Durante il **primo enigma**, Bit evidenzia automaticamente la carta consigliata a ogni passaggio. Negli enigmi successivi:
+All'apertura del **primo enigma** e dopo ogni operazione al suo interno, Bit evidenzia automaticamente la carta consigliata. Dopo **Annulla** o **Ricomincia**, oppure negli enigmi successivi:
 
 - premere **H** oppure **Chiedi a Bit**;
 - una carta viene evidenziata in giallo;
-- un breve messaggio spiega l'azione consigliata.
+- un breve messaggio indica l'azione consigliata.
 
 Il suggerimento viene calcolato dall'equazione corrente, non da una sequenza prefissata. Funziona quindi anche dopo aver scelto un percorso diverso.
 
@@ -90,7 +100,7 @@ Il suggerimento viene calcolato dall'equazione corrente, non da una sequenza pre
 - **Allenamento**: compaiono termini in `x` in entrambi i membri, per esempio `5x - 4 = 2x + 14`.
 - **Sfida**: coefficienti maggiori, segni negativi e anche una soluzione negativa, per esempio `5x + 12 = 2x - 3`.
 
-Le 18 equazioni sono controllate manualmente e, in questa versione, hanno tutte una soluzione intera.
+Le 18 equazioni hanno tutte una soluzione intera. Un test dedicato verifica direttamente sia la soluzione dichiarata sia la sua sostituzione nell'equazione iniziale.
 
 Esempio di trasformazione:
 
@@ -113,9 +123,27 @@ Il prototipo include:
 - moduli luminosi e pulsanti;
 - portale animato quando la stanza è completa;
 - particelle colorate dopo ogni riparazione;
+- effetti sonori per azioni, suggerimenti, errori, riparazioni e portali;
 - schermata di successo con soluzione, passaggi e aiuti;
-- indicazioni contestuali soltanto quando Nova è vicina a un elemento interattivo;
-- missione e numero di moduli attivi sempre visibili.
+- indicazioni di interazione quando Nova è vicina a un modulo o al portale;
+- stanza, difficoltà e numero di moduli attivi visibili durante l'esplorazione.
+
+## Audio
+
+Il gioco include sei effetti sonori brevi, senza musica continua o suoni ripetitivi durante il movimento:
+
+| File in `assets/audio` | Evento |
+|---|---|
+| `click.wav` | Pulsanti, apertura/chiusura degli enigmi, annullamento e ripristino |
+| `card.wav` | Operazione algebrica applicata correttamente |
+| `hint.wav` | Suggerimento di Bit |
+| `error.wav` | Operazione o interazione non disponibile |
+| `success.wav` | Modulo riattivato |
+| `portal.wav` | Passaggio alla stanza successiva o al finale |
+
+Gli effetti sono attivi all'avvio. Premere **M** in qualunque schermata per disattivarli o riattivarli; lo stato **Suoni: ON/OFF** è sempre visibile. La preferenza vale per la sessione corrente e non viene salvata.
+
+I file sono WAV mono sintetizzati appositamente per il progetto e riprodotti a volume moderato tramite la funzione `audio` di Macroquad. Vengono incorporati nell'eseguibile, quindi non dipendono dalla cartella di avvio. Se un effetto non può essere decodificato, viene segnalato un errore nella console ma il gioco continua senza quel suono.
 
 ## Avvio
 
@@ -171,8 +199,9 @@ I test automatici verificano:
 - applicazione delle operazioni a entrambi i membri;
 - rifiuto delle divisioni non valide o non esatte;
 - cambiamento dei segni;
-- correttezza delle 18 equazioni e dei percorsi di soluzione;
-- presenza di tre carte valide, inclusa quella consigliata, in ogni passaggio previsto;
+- correttezza diretta delle soluzioni delle 18 equazioni e dei percorsi di soluzione;
+- presenza di tre carte valide, inclusa quella consigliata, in tutte le 27 configurazioni generate per ogni passaggio del percorso consigliato;
+- conservazione della soluzione dopo l'applicazione di ciascuna carta proposta;
 - ripresa dell'avventura dalla prima stanza incompleta;
 - orientamento della camera con origine in alto a sinistra;
 - codifica, validazione e conteggio dei progressi.
@@ -181,7 +210,10 @@ I test automatici verificano:
 
 ```text
 .
-├── Cargo.toml          # Configurazione Rust e dipendenza Macroquad
+├── assets
+│   └── audio           # Sei effetti WAV originali
+├── Cargo.toml          # Configurazione Rust e dipendenza Macroquad con audio
+├── Cargo.lock          # Versioni esatte delle dipendenze
 ├── README.md           # Gioco, comandi e documentazione tecnica
 ├── src
 │   ├── main.rs         # Avventura, movimento, stanze, carte e grafica
@@ -204,7 +236,7 @@ I test automatici verificano:
 ## Limiti attuali
 
 - La grafica è realizzata con forme geometriche, senza sprite professionali.
-- Non sono ancora presenti musica, effetti sonori o dialoghi vocali.
+- Non sono presenti musica o dialoghi vocali; gli effetti sonori sono sintetici.
 - Le stanze cambiano colori e disposizione dei moduli, ma condividono la stessa struttura di base.
 - Sono presenti soltanto equazioni con soluzione intera e senza parentesi.
 - Il gioco è progettato principalmente per computer con tastiera e mouse.
@@ -215,7 +247,7 @@ I test automatici verificano:
 1. Fare provare la nuova avventura e osservare se movimento, interazione e carte sono compresi senza spiegazioni esterne.
 2. Migliorare le animazioni e aggiungere piccoli eventi diversi per ciascuna stanza.
 3. Introdurre dialoghi brevi tra Nova e Bit, sempre saltabili.
-4. Aggiungere audio disattivabile e opzioni per ridurre le animazioni.
+4. Aggiungere musica di sottofondo, regolazione del volume e opzioni per ridurre le animazioni.
 5. Inserire illustrazioni e sprite originali.
 6. Espandere il motore con frazioni esatte, parentesi e altri argomenti di terza media.
 7. Aggiungere enigmi di proporzioni, percentuali, geometria e piano cartesiano.

@@ -5,4 +5,4 @@ edition = "2021"
 description = "Un gioco didattico 2D sulle equazioni di primo grado"
 
 [dependencies]
-macroquad = "0.4.16"
+macroquad = { version = "0.4.16", features = ["audio"] }

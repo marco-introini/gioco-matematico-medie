@@ -1,6 +1,7 @@
 mod math;
 mod progress;
 
+use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use math::{solution_plan, Difficulty, Equation, Operation, EXERCISES, EXERCISE_COUNT};
 use progress::Progress;
@@ -83,6 +84,89 @@ struct Particle {
     max_life: f32,
 }
 
+#[derive(Clone, Copy)]
+enum SoundEffect {
+    Click,
+    Card,
+    Hint,
+    Error,
+    Success,
+    Portal,
+}
+
+struct Sounds {
+    click: Option<Sound>,
+    card: Option<Sound>,
+    hint: Option<Sound>,
+    error: Option<Sound>,
+    success: Option<Sound>,
+    portal: Option<Sound>,
+    enabled: bool,
+}
+
+impl Sounds {
+    async fn load() -> Self {
+        Self {
+            click: load_optional_sound("click", include_bytes!("../assets/audio/click.wav")).await,
+            card: load_optional_sound("card", include_bytes!("../assets/audio/card.wav")).await,
+            hint: load_optional_sound("hint", include_bytes!("../assets/audio/hint.wav")).await,
+            error: load_optional_sound("error", include_bytes!("../assets/audio/error.wav")).await,
+            success: load_optional_sound("success", include_bytes!("../assets/audio/success.wav"))
+                .await,
+            portal: load_optional_sound("portal", include_bytes!("../assets/audio/portal.wav"))
+                .await,
+            enabled: true,
+        }
+    }
+
+    fn play(&self, effect: SoundEffect) {
+        if !self.enabled {
+            return;
+        }
+
+        let (sound, volume) = match effect {
+            SoundEffect::Click => (&self.click, 0.30),
+            SoundEffect::Card => (&self.card, 0.45),
+            SoundEffect::Hint => (&self.hint, 0.45),
+            SoundEffect::Error => (&self.error, 0.35),
+            SoundEffect::Success => (&self.success, 0.55),
+            SoundEffect::Portal => (&self.portal, 0.50),
+        };
+        if let Some(sound) = sound {
+            play_sound(
+                sound,
+                PlaySoundParams {
+                    looped: false,
+                    volume,
+                },
+            );
+        }
+    }
+
+    fn toggle(&mut self) -> bool {
+        self.enabled = !self.enabled;
+        self.enabled
+    }
+
+    fn status(&self) -> &'static str {
+        if self.enabled {
+            "M - Suoni: ON"
+        } else {
+            "M - Suoni: OFF"
+        }
+    }
+}
+
+async fn load_optional_sound(name: &str, data: &[u8]) -> Option<Sound> {
+    match load_sound_from_bytes(data).await {
+        Ok(sound) => Some(sound),
+        Err(error) => {
+            eprintln!("Impossibile decodificare il suono '{name}': {error}");
+            None
+        }
+    }
+}
+
 struct App {
     screen: Screen,
     room: usize,
@@ -95,13 +179,14 @@ struct App {
     message_time: f32,
     particles: Vec<Particle>,
     progress: Progress,
+    sounds: Sounds,
     save_notice: Option<String>,
     reset_progress_armed: bool,
     tutorial_visible: bool,
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(sounds: Sounds) -> Self {
         let progress = Progress::load();
         let room = first_open_room(&progress).unwrap_or(ROOM_COUNT - 1);
         let mut app = Self {
@@ -120,6 +205,7 @@ impl App {
             message_time: 0.0,
             particles: Vec::new(),
             progress,
+            sounds,
             save_notice: None,
             reset_progress_armed: false,
             tutorial_visible: true,
@@ -165,6 +251,7 @@ impl App {
     }
 
     fn start_adventure(&mut self) {
+        self.sounds.play(SoundEffect::Click);
         if self.progress.completed_count() == EXERCISE_COUNT {
             self.screen = Screen::Victory;
         } else {
@@ -209,6 +296,7 @@ impl App {
 
     fn open_puzzle(&mut self, station_index: usize) {
         if self.stations[station_index].solved {
+            self.sounds.play(SoundEffect::Error);
             self.show_world_message(
                 "Questo modulo e' gia' attivo. Cerca la prossima luce spenta.",
                 3.0,
@@ -217,14 +305,20 @@ impl App {
         }
         self.puzzle_station = Some(station_index);
         self.hint_visible = self.progress.completed_count() == 0;
-        self.puzzle_feedback = self.hint_visible.then(|| {
-            "Primo enigma guidato: Bit illumina la carta consigliata.".to_string()
+        self.puzzle_feedback = self
+            .hint_visible
+            .then(|| "Primo enigma guidato: Bit illumina la carta consigliata.".to_string());
+        self.sounds.play(if self.hint_visible {
+            SoundEffect::Hint
+        } else {
+            SoundEffect::Click
         });
         self.screen = Screen::Puzzle;
         self.tutorial_visible = false;
     }
 
     fn close_puzzle(&mut self) {
+        self.sounds.play(SoundEffect::Click);
         self.screen = Screen::World;
         self.puzzle_station = None;
         self.hint_visible = false;
@@ -241,10 +335,12 @@ impl App {
 
     fn apply_station_operation(&mut self, station_index: usize, operation: Operation) {
         let mut completed = false;
+        let mut operation_applied = false;
         self.puzzle_feedback = {
             let station = &mut self.stations[station_index];
             match station.equation.apply(operation) {
                 Ok(transformed) => {
+                    operation_applied = true;
                     station.steps.push(Step {
                         before: station.equation,
                         operation,
@@ -277,6 +373,11 @@ impl App {
                 Err(error) => Some(format!("Progresso non salvato: {error}")),
             };
             self.spawn_celebration(station_position(self.room, station_index));
+            self.sounds.play(SoundEffect::Success);
+        } else if operation_applied {
+            self.sounds.play(SoundEffect::Card);
+        } else {
+            self.sounds.play(SoundEffect::Error);
         }
     }
 
@@ -286,10 +387,12 @@ impl App {
             station.equation = step.before;
             self.hint_visible = false;
             self.puzzle_feedback = Some("Ultimo passaggio annullato.".to_string());
+            self.sounds.play(SoundEffect::Click);
         }
     }
 
     fn reset_station(&mut self, station_index: usize) {
+        self.sounds.play(SoundEffect::Click);
         let station = &mut self.stations[station_index];
         station.equation = EXERCISES[station.exercise_index].equation;
         station.steps.clear();
@@ -303,10 +406,12 @@ impl App {
         }
         self.hint_visible = true;
         self.puzzle_feedback = Some("Bit ha illuminato una carta consigliata.".to_string());
+        self.sounds.play(SoundEffect::Hint);
     }
 
     fn next_room(&mut self) {
         if !self.room_complete() {
+            self.sounds.play(SoundEffect::Error);
             self.show_world_message(
                 "Il portale e' spento: riattiva prima tutti e tre i moduli.",
                 3.5,
@@ -314,6 +419,7 @@ impl App {
             return;
         }
 
+        self.sounds.play(SoundEffect::Portal);
         if self.room + 1 < ROOM_COUNT {
             let next_room = self.room + 1;
             self.load_room(next_room);
@@ -325,6 +431,7 @@ impl App {
     }
 
     fn reset_progress(&mut self) {
+        self.sounds.play(SoundEffect::Click);
         self.progress.reset();
         self.reset_progress_armed = false;
         self.tutorial_visible = true;
@@ -358,11 +465,17 @@ impl App {
     fn update(&mut self) {
         let dt = get_frame_time().min(0.05);
 
+        if is_key_pressed(KeyCode::M) && self.sounds.toggle() {
+            self.sounds.play(SoundEffect::Click);
+        }
+
         if is_key_pressed(KeyCode::Escape) {
             match self.screen {
                 Screen::Puzzle => self.close_puzzle(),
-                Screen::World => self.screen = Screen::Intro,
-                Screen::Victory => self.screen = Screen::Intro,
+                Screen::World | Screen::Victory => {
+                    self.sounds.play(SoundEffect::Click);
+                    self.screen = Screen::Intro;
+                }
                 Screen::Intro => {}
             }
         }
@@ -430,6 +543,7 @@ impl App {
         } else if self.near_exit() {
             self.next_room();
         } else {
+            self.sounds.play(SoundEffect::Error);
             self.show_world_message(
                 "Avvicinati a un modulo o al portale prima di interagire.",
                 2.5,
@@ -512,8 +626,14 @@ fn operation_card_text(operation: Operation) -> (String, &'static str) {
             (format!("Aggiungi {value}x"), "a entrambi i membri")
         }
         Operation::AddX(value) => (format!("Togli {}x", value.abs()), "da entrambi i membri"),
-        Operation::Divide(divisor) => (format!("Dividi per {divisor}"), "tutti i termini"),
-        Operation::ChangeSigns => ("Cambia i segni".to_string(), "moltiplica per -1"),
+        Operation::Divide(divisor) => (
+            format!("Dividi per {divisor}"),
+            "ogni termine di entrambi i membri",
+        ),
+        Operation::ChangeSigns => (
+            "Cambia i segni".to_string(),
+            "moltiplica ogni termine per -1",
+        ),
     }
 }
 
@@ -538,7 +658,8 @@ fn game_camera() -> Camera2D {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let mut app = App::new();
+    let sounds = Sounds::load().await;
+    let mut app = App::new(sounds);
 
     loop {
         clear_background(BACKGROUND);
@@ -574,13 +695,20 @@ fn draw_intro(app: &mut App, mouse: Vec2) {
     );
 
     draw_panel(Rect::new(170.0, 202.0, 940.0, 350.0));
-    draw_text("IL LABORATORIO E' SEMPITO.", 210.0, 252.0, 25.0, INK);
+    draw_text("IL LABORATORIO E' SPENTO.", 210.0, 246.0, 25.0, INK);
     draw_text(
         "Aiuta Nova a riattivare 18 moduli e a raggiungere il nucleo.",
         210.0,
-        286.0,
+        276.0,
         20.0,
         MUTED,
+    );
+    draw_text(
+        "Negli enigmi, trova x applicando ogni operazione a entrambi i membri.",
+        210.0,
+        306.0,
+        17.0,
+        PRIMARY_DARK,
     );
 
     let instructions = [
@@ -590,11 +718,7 @@ fn draw_intro(app: &mut App, mouse: Vec2) {
             "INTERAGISCI",
             "Avvicinati a una luce e premi E o Spazio.",
         ),
-        (
-            "3",
-            "RISOLVI",
-            "Scegli una carta e osserva la bilancia cambiare.",
-        ),
+        ("3", "TROVA X", "Isola x fino a ottenere x = numero."),
     ];
     for (index, (number, title, description)) in instructions.into_iter().enumerate() {
         let x = 215.0 + index as f32 * 305.0;
@@ -636,6 +760,13 @@ fn draw_intro(app: &mut App, mouse: Vec2) {
         16,
         Color::new(0.68, 0.74, 0.87, 1.0),
     );
+    text_centered(
+        app.sounds.status(),
+        640.0,
+        647.0,
+        15,
+        Color::new(0.68, 0.74, 0.87, 1.0),
+    );
 
     if draw_button(
         Rect::new(1030.0, 650.0, 200.0, 40.0),
@@ -651,6 +782,7 @@ fn draw_intro(app: &mut App, mouse: Vec2) {
         if app.reset_progress_armed {
             app.reset_progress();
         } else {
+            app.sounds.play(SoundEffect::Click);
             app.reset_progress_armed = true;
         }
     }
@@ -837,7 +969,8 @@ fn draw_world(app: &App) {
     );
     draw_text("WASD / FRECCE  Muovi", 35.0, 698.0, 17.0, WHITE);
     draw_text("E / SPAZIO  Interagisci", 340.0, 698.0, 17.0, WHITE);
-    draw_text("H  Aiuto negli enigmi", 675.0, 698.0, 17.0, WHITE);
+    draw_text("H  Aiuto", 640.0, 698.0, 17.0, WHITE);
+    draw_text(app.sounds.status(), 790.0, 698.0, 16.0, WHITE);
     draw_text("ESC  Menu", 1080.0, 698.0, 17.0, WHITE);
 }
 
@@ -1106,7 +1239,7 @@ fn draw_puzzle(app: &mut App, mouse: Vec2) {
         VIEW_HEIGHT,
         Color::new(0.02, 0.03, 0.07, 0.78),
     );
-    draw_panel(Rect::new(145.0, 62.0, 990.0, 606.0));
+    draw_panel(Rect::new(90.0, 20.0, 1100.0, 680.0));
 
     let Some(station_index) = app.puzzle_station else {
         app.screen = Screen::World;
@@ -1117,14 +1250,14 @@ fn draw_puzzle(app: &mut App, mouse: Vec2) {
 
     draw_text(
         format!("MODULO {}  -  RIPARA IL CIRCUITO", station_index + 1),
-        180.0,
-        108.0,
+        125.0,
+        58.0,
         21.0,
         PRIMARY_DARK,
     );
     if !solved
         && draw_button(
-            Rect::new(965.0, 82.0, 140.0, 40.0),
+            Rect::new(1015.0, 38.0, 140.0, 40.0),
             "Torna fuori",
             mouse,
             ButtonStyle::Ghost,
@@ -1135,19 +1268,49 @@ fn draw_puzzle(app: &mut App, mouse: Vec2) {
         return;
     }
 
+    text_centered(app.sounds.status(), 640.0, 674.0, 15, MUTED);
+
     if solved {
         draw_puzzle_success(app, station_index, mouse);
         return;
     }
 
     text_centered(
-        "Scegli una carta: l'azione viene applicata a entrambi i membri.",
+        "OBIETTIVO: trova il valore di x. Isola x fino ad arrivare a x = numero (o numero = x).",
         640.0,
-        150.0,
-        19,
+        93.0,
+        18,
+        PRIMARY_DARK,
+    );
+    text_centered(
+        "1. Applica ogni operazione a ENTRAMBI i membri: non modificare mai un solo lato.",
+        640.0,
+        120.0,
+        16,
         MUTED,
     );
-    text_centered(&equation.to_string(), 640.0, 213.0, 40, INK);
+    text_centered(
+        "2. Aggiungi o sottrai lo stesso numero o termine in x su entrambi i membri.",
+        640.0,
+        142.0,
+        16,
+        MUTED,
+    );
+    text_centered(
+        "3. Dividi TUTTI i termini per lo stesso numero diverso da zero; qui la divisione deve essere esatta.",
+        640.0,
+        164.0,
+        16,
+        MUTED,
+    );
+    text_centered(
+        "4. 'Cambia i segni' moltiplica per -1 ogni termine di entrambi i membri.",
+        640.0,
+        186.0,
+        16,
+        MUTED,
+    );
+    text_centered(&equation.to_string(), 640.0, 231.0, 38, INK);
     draw_puzzle_balance(equation);
 
     if app.hint_visible {
@@ -1162,7 +1325,13 @@ fn draw_puzzle(app: &mut App, mouse: Vec2) {
             );
         }
     } else {
-        text_centered("Obiettivo: arriva a x = numero.", 640.0, 349.0, 17, MUTED);
+        text_centered(
+            "Scegli una carta: cerca di eliminare i termini che impediscono a x di restare da sola.",
+            640.0,
+            349.0,
+            17,
+            MUTED,
+        );
     }
 
     let salt = app.stations[station_index].steps.len() + station_index * 2 + app.room;
@@ -1390,9 +1559,11 @@ fn draw_victory(app: &mut App, mouse: Vec2) {
         ButtonStyle::Primary,
         true,
     ) {
+        app.sounds.play(SoundEffect::Click);
         app.screen = Screen::Intro;
     }
     text_centered("Grazie per aver giocato!", 640.0, 662.0, 18, WHITE);
+    text_centered(app.sounds.status(), 640.0, 695.0, 14, WHITE);
 }
 
 #[derive(Clone, Copy)]
@@ -1516,20 +1687,32 @@ mod tests {
     }
 
     #[test]
-    fn every_puzzle_offers_three_valid_cards_including_a_useful_one() {
+    fn every_puzzle_offers_three_equivalent_cards_including_a_useful_one() {
         for exercise in EXERCISES {
             let mut equation = exercise.equation;
             let plan = solution_plan(equation).unwrap();
-            for (index, expected) in plan.into_iter().enumerate() {
-                let choices = operation_choices(equation, index);
-                assert_eq!(choices.len(), 3, "Carte insufficienti per {equation}");
-                assert!(
-                    choices.contains(&expected),
-                    "Manca il passaggio utile per {equation}"
-                );
-                assert!(choices
-                    .iter()
-                    .all(|operation| equation.apply(*operation).is_ok()));
+            for expected in plan {
+                // 27 sali coprono tutte le rotazioni e tutti gli ordinamenti delle carte.
+                for salt in 0..27 {
+                    let choices = operation_choices(equation, salt);
+                    assert_eq!(choices.len(), 3, "Carte insufficienti per {equation}");
+                    assert!(
+                        choices.contains(&expected),
+                        "Manca il passaggio utile per {equation}"
+                    );
+
+                    for operation in choices {
+                        let transformed = equation.apply(operation).unwrap_or_else(|error| {
+                            panic!("Carta non valida per {equation}: {operation}, {error:?}")
+                        });
+                        let x = exercise.expected_solution;
+                        assert_eq!(
+                            transformed.left.x * x + transformed.left.constant,
+                            transformed.right.x * x + transformed.right.constant,
+                            "La carta '{operation}' non conserva la soluzione di {equation}"
+                        );
+                    }
+                }
                 equation = equation.apply(expected).unwrap();
             }
             assert_eq!(equation.solution(), Some(exercise.expected_solution));

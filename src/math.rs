@@ -178,6 +178,8 @@ impl fmt::Display for Operation {
             Operation::AddConstant(value) => {
                 write!(formatter, "- {} a entrambi i membri", value.abs())
             }
+            Operation::AddX(1) => write!(formatter, "+ x a entrambi i membri"),
+            Operation::AddX(-1) => write!(formatter, "- x a entrambi i membri"),
             Operation::AddX(value) if *value >= 0 => {
                 write!(formatter, "+ {value}x a entrambi i membri")
             }
@@ -185,7 +187,10 @@ impl fmt::Display for Operation {
                 write!(formatter, "- {}x a entrambi i membri", value.abs())
             }
             Operation::Divide(divisor) => {
-                write!(formatter, ": {divisor} su entrambi i membri")
+                write!(
+                    formatter,
+                    "dividi ogni termine di entrambi i membri per {divisor}"
+                )
             }
             Operation::ChangeSigns => {
                 write!(formatter, "moltiplica entrambi i membri per -1")
@@ -345,6 +350,33 @@ mod tests {
             Equation::new(-2, 4, 0, -10).apply(Operation::ChangeSigns),
             Ok(Equation::new(2, -4, 0, 10))
         );
+    }
+
+    #[test]
+    fn every_curated_exercise_has_the_declared_integer_solution() {
+        for exercise in EXERCISES {
+            let equation = exercise.equation;
+            let expected = exercise.expected_solution;
+            let x_coefficient = equation.left.x - equation.right.x;
+            let constant = equation.right.constant - equation.left.constant;
+
+            assert_ne!(x_coefficient, 0, "Soluzione non unica per {equation}");
+            assert_eq!(
+                constant % x_coefficient,
+                0,
+                "La soluzione di {equation} non e' intera"
+            );
+            assert_eq!(
+                constant / x_coefficient,
+                expected,
+                "Soluzione dichiarata errata per {equation}"
+            );
+            assert_eq!(
+                equation.left.x * expected + equation.left.constant,
+                equation.right.x * expected + equation.right.constant,
+                "x = {expected} non verifica {equation}"
+            );
+        }
     }
 
     #[test]
